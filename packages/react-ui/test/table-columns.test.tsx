@@ -100,7 +100,7 @@ test.each([
     expect(column).toEqual(handle.current.getColumns().find((item: any) => item.name === 'loose'));
     expect(column).toMatchObject({ name: 'loose', key: 'loose', kind: 'data', idx: expectedIndex, actualWidth: 210, configuredWidth: 210 });
     expect(updated).toEqual(handle.current.getColumns());
-    expect(onChangeColumn.mock.calls[0][0].map((item: any) => [item.name, item.width])).toEqual([['loose', 210], ['pin', 120], ['tail', 150]]);
+    expect(onChangeColumn).not.toHaveBeenCalled();
     expect(columns[0].width).toBe(100);
 });
 
@@ -142,13 +142,18 @@ test('width constraints match the native grid and survive hiding and showing the
 
 test('hidden business columns remain in complete snapshots and do not shift resize mappings', async () => {
     const onColumnResize = jest.fn();
-    const { handle, view } = await mount(makeColumns(), { selectBox: 'multiple', onColumnResize });
+    const onChangeColumn = jest.fn();
+    const { handle, view } = await mount(makeColumns(), { selectBox: 'multiple', onColumnResize, onChangeColumn });
     act(() => handle.current.setVisibleColumns(['loose', 'tail']));
     expect(handle.current.getColumns().find((column: any) => column.name === 'pin')).toMatchObject({ visible: false, idx: -1, width: 120 });
     resize(view, handle, 'tail', 240);
     expect(onColumnResize.mock.calls[0][0]).toBe(2);
     expect(onColumnResize.mock.calls[0][2].name).toBe('tail');
     expect(handle.current.getColumns().map((column: any) => column.width)).toEqual([100, 120, 240]);
+    expect(onChangeColumn).toHaveBeenCalledTimes(1);
+    expect(onChangeColumn.mock.calls[0][0].map((column: any) => column.name)).toEqual(['loose', 'tail']);
+    act(() => mockStore.switchColumns('loose', 'tail'));
+    expect(onChangeColumn).toHaveBeenCalledTimes(2);
 });
 
 test('business reordering and new prop objects retain resized widths by key', async () => {

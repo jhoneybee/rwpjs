@@ -1,4 +1,5 @@
 import React, {
+    useCallback,
     useEffect,
     useLayoutEffect,
     useRef,
@@ -20,7 +21,7 @@ import { toJS } from 'mobx'
 import { Spin } from '../index'
 import { useRowRenderer } from './row'
 import { preFormatColumn } from './column'
-import { calculateColumns, cloneColumnConfig, getColumnInfo } from './column/layout'
+import { calculateColumns, getColumnInfo } from './column/layout'
 import { classPrefix } from '../utils'
 import { StoreContext, createStore } from './store'
 import { Tools } from './plugin/Tools'
@@ -134,7 +135,6 @@ export const Table = observer<TableProps>((props: TableProps) => {
         }
         const allColumns = getColumns()
         const resized = measured.kind === 'data' ? allColumns.find(item => item.key === column.key)! : measured
-        if (resized.kind === 'data') currentProps.current.onChangeColumn?.(cloneColumnConfig(store.columns))
         currentProps.current.onColumnResize?.(idx, resized.actualWidth!, resized, allColumns)
     }
     useEffect(() => {
@@ -156,13 +156,11 @@ export const Table = observer<TableProps>((props: TableProps) => {
         store.setGroupColumn(props.groupColumn || [])
     }, [props.groupColumn])
 
-    // 是否启用分组
-    const isEnableGroupColumn = () => props.groupColumn && props.groupColumn.length > 0
-    // 是否禁用加载数据
-    const isDisableLoadData = () => {
-        if (isEnableGroupColumn()) return true
-        return false
-    }
+    const isGrouped = !!props.groupColumn?.length
+    // The grid mounts this function as a component. Keep its identity stable while typing.
+    const RowRenderer = useCallback(function TableRow(rowProps: RowRendererProps<Row, unknown>) {
+        return useRowRenderer(rowProps, isGrouped, currentProps.current)
+    }, [isGrouped])
 
     const refs: any[] = []
     const columns = preFormatColumn(
@@ -171,13 +169,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
         refs,
     )
 
-    const getRows = () => {
-        let rows: Row[] = store.datas
-        if (props.groupColumn && props.groupColumn.length > 0){
-            rows = store.groupDatas
-        }
-        return rows
-    }
+    const getRows = (): Row[] => isGrouped ? store.groupDatas : store.datas
 
     useEffect(() => {
 
@@ -217,7 +209,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
             },
             update: change => store.update(change),
             reload: async (param?: Object) => {
-                await reloadFun(param)
+                if (!isGrouped) await reloadFun(param)
             },
             getRowEditData: () => {
                 return refs.map((ele) => ({
@@ -246,7 +238,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
     // const onScroll = (e: React.UIEvent<HTMLDivElement, UIEvent>) => {
     //     const target = e.currentTarget
     //     // 如果是分组状态,禁止操作
-    //     if (isDisableLoadData()) return
+    //     if (isGrouped) return
     //     if (
     //         // 判断是否滚动到底部
     //         target.scrollHeight - target.scrollTop <= target.clientHeight + 2 &&
@@ -284,7 +276,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
                 sortDirection={sortDirection}
                 onSort={(columnKey, direction) => {
                     // 如果是分组状态,禁止操作
-                    if (isDisableLoadData()) return
+                    if (isGrouped) return
                     const newSortDirection = [];
                     let existence = false;
                     sortDirection.forEach(ele => {
@@ -335,14 +327,12 @@ export const Table = observer<TableProps>((props: TableProps) => {
                 }}
                 rowClass={props.rowClass}
                 onRowClick={props.onRowClick}
-                rowRenderer={(rowProps: RowRendererProps<Row, unknown>) => {
-                    // eslint-disable-next-line react-hooks/rules-of-hooks
-                    return useRowRenderer(rowProps, isDisableLoadData(), props)
-                }}
+                rowRenderer={RowRenderer}
                 onRowsUpdate={e => {
                     const sourceRows = store.dataSource.slice()
+                    const sourceLoadVersion = store.loadVersion
                     const onCommit = () => {
-                        return store.commit(e, sourceRows)
+                        return store.commit(e, sourceRows, sourceLoadVersion)
                     }
                     return props.onRowsUpdate!(e, onCommit)
                 }}
@@ -354,6 +344,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
     //     (ceil(store.datas.length / store.total, 2) * 100).toFixed(),
     //     10)
 
+    const refreshDisabled = isGrouped || store.loading
     const footer = (
         <div
             className={`${tableClassPrefix}-footer`}
@@ -371,7 +362,7 @@ export const Table = observer<TableProps>((props: TableProps) => {
                 size="small"
                 total={store.total}
                 current={store.pageNo}
-                disabled={isDisableLoadData()}
+                disabled={isGrouped}
                 pageSize={pageSize}
                 pageSizeOptions={pageSizeOptions}
                 showSizeChanger
@@ -397,11 +388,11 @@ export const Table = observer<TableProps>((props: TableProps) => {
                     marginRight: 20,
                     top: 2,
                     position: 'relative',
-                    cursor: store.loading ? 'not-allowed': 'pointer',
-                    opacity: store.loading ? 0.1 : 1,
+                    cursor: refreshDisabled ? 'not-allowed': 'pointer',
+                    opacity: refreshDisabled ? 0.1 : 1,
                 }}
                 onClick={() => {
-                    if(!store.loading){
+                    if (!refreshDisabled) {
                         reloadFun()
                     }
                 }}
@@ -444,7 +435,7 @@ Table.defaultProps = {
     enableInitLoadData: true,
     enableCellCopyPaste: true,
     enableCellDragAndDrop: false,
-    onRowsUpdate: async (_event: unknown, onCommit: () => Promise<Row[]>) => { await onCommit() },
+    onRowsUpdate: async () => {},
     selectBox: 'none',
     mode: 'NORMAL',
     onSort: () => { },

@@ -17,11 +17,10 @@ import { selectionColumn, expandableColumn } from './layout'
 
 const tableClassPrefix = `${classPrefix}-table`
 
-const createColumnRenderer = (store: TableStore) => {
+const createColumnRenderer = () => {
     const current = {
         node: undefined as React.ComponentType<any> | undefined,
         rowKey: '$index',
-        rowEditing: false,
         render: (_props: FormatterProps): JSX.Element => <></>,
     }
     const Editor = React.forwardRef<any, EditorProps<any, any, unknown>>((props, ref) => (
@@ -30,16 +29,13 @@ const createColumnRenderer = (store: TableStore) => {
             node={current.node!}
             extProps={props}
             rowKey={current.rowKey}
-            onValueChange={current.rowEditing ? value => {
-                store.editRow(props.row, { [props.column.key]: value })
-            } : undefined}
         />
     ))
     const Formatter = (props: FormatterProps) => current.render(props)
     return { current, Editor, Formatter, ref: createRef<any>() }
 }
 
-const columnRenderers = new WeakMap<TableStore, Map<string, ReturnType<typeof createColumnRenderer>>>()
+const columnRenderers = new WeakMap<TableStore, Map<string, ReturnType<typeof createColumnRenderer>[]>>()
 
 export const preFormatColumn = (
     store: TableStore,
@@ -51,6 +47,8 @@ export const preFormatColumn = (
         renderers = new Map()
         columnRenderers.set(store, renderers)
     }
+    const loadVersion = store.loadVersion
+    const occurrences = new Map<string, number>()
     const columns: Column<Row, unknown>[] = store.columns.filter(
         column => store.visibleColumns?.includes(column.name)
     ).map((element => {
@@ -81,14 +79,17 @@ export const preFormatColumn = (
         } = element
 
 
-        let renderer = renderers!.get(name)
-        if (!renderer) {
-            renderer = createColumnRenderer(store)
-            renderers!.set(name, renderer)
+        // Repeated fields may use different formatters and editor refs.
+        const occurrence = occurrences.get(name) ?? 0
+        occurrences.set(name, occurrence + 1)
+        const fieldRenderers = renderers!.get(name) ?? []
+        if (occurrence === fieldRenderers.length) {
+            fieldRenderers.push(createColumnRenderer())
+            renderers!.set(name, fieldRenderers)
         }
+        const renderer = fieldRenderers[occurrence]
         renderer.current.node = editable ? editor || Input : undefined
         renderer.current.rowKey = tableProps.rowKey || '$index'
-        renderer.current.rowEditing = tableProps.editorMode?.type === 'ROW'
         const Editor = renderer.current.node ? renderer.Editor : undefined
 
         const getFormat = () => {
@@ -114,13 +115,13 @@ export const preFormatColumn = (
                             cellProps.row.$type ? (
                                 cellProps.row[cellProps.column.key]
                             ) : (
-                                <Formatter {...cellProps} />
+                                <Formatter key={loadVersion} {...cellProps} />
                             )}
                     </div>
                 )
             }
 
-            const colRef = renderer!.ref
+            const colRef = renderer.ref
             refs.push({
                 name: element.name,
                 value: colRef
@@ -129,7 +130,7 @@ export const preFormatColumn = (
                 format = (cellProps: FormatterProps) => {
                     let tempFormatter = cellProps.row[cellProps.column.key]
                     if (Formatter != null) {
-                        tempFormatter = <Formatter {...cellProps} />
+                        tempFormatter = <Formatter key={loadVersion} {...cellProps} />
                     }
                     return (
                         <div
@@ -142,17 +143,14 @@ export const preFormatColumn = (
                                     tempFormatter
                                 ) : (
                                     <Editor
+                                        key={loadVersion}
                                         ref={colRef}
                                         value={cellProps.row[cellProps.column.key]}
                                         column={cellProps.column}
                                         row={cellProps.row}
                                         height={29}
-                                        onCommit={() => {
-                                            const values = colRef.current?.getValue?.()
-                                            if (values) store.editRow(cellProps.row, values)
-                                        }}
-                                        onCommitCancel={() => {
-                                        }}
+                                        onCommit={() => {}}
+                                        onCommitCancel={() => {}}
                                         onOverrideKeyDown={() => {
                                         }}
                                     />

@@ -1,6 +1,6 @@
 /**
  * title: 分组编辑与刷新
- * desc: 按部门或岗位分组，双击单元格编辑，回车或失焦提交后刷新。数据为本地模拟数据。
+ * desc: 双击编辑，按 Enter 提交本地修改。切换到不分组后可以刷新模拟数据。
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Space, Tag } from 'antd'
@@ -75,7 +75,7 @@ function GroupEditingExample({ onReset }: { onReset: () => void }) {
 
     useEffect(() => () => { mounted.current = false }, [])
 
-    // 每次请求返回原始姓名、部门和备注，只有版本号变化；由 Table 合并本地编辑。
+    // 每次请求返回原始姓名、部门和备注，只有版本号变化。
     const loadData = useCallback(async () => {
         const version = ++requestCount.current
         await new Promise(resolve => setTimeout(resolve, 350))
@@ -99,7 +99,7 @@ function GroupEditingExample({ onReset }: { onReset: () => void }) {
         table.current?.setExpandedKeys(Array.from(keys), '')
     }, [])
 
-    // 首次加载或切换分组时展开；普通刷新保留用户的展开、折叠状态。
+    // 首次加载或切换分组时展开。
     useEffect(() => {
         if (responseCount === 0 || expandedMode.current === groupMode) return
         const frame = requestAnimationFrame(() => {
@@ -133,7 +133,7 @@ function GroupEditingExample({ onReset }: { onReset: () => void }) {
                 type="info"
                 showIcon
                 message="双击姓名、部门或备注单元格开始编辑"
-                description="编辑后按 Enter，或点击其他单元格提交本地修改，再刷新数据：输入的内容会保留，服务端版本会递增。修改部门后，该员工会移动到对应分组。Esc 可取消当前编辑。"
+                description="按 Enter 提交本地修改，按 Esc 取消。切换到“不分组”后刷新，表格会恢复服务端数据。"
                 style={{ marginBottom: 16 }}
             />
             <Space wrap style={{ marginBottom: 12 }}>
@@ -156,12 +156,13 @@ function GroupEditingExample({ onReset }: { onReset: () => void }) {
                     groupColumn={groupColumns}
                     editorMode={{ type: 'CELL' }}
                     loadData={loadData}
+                    onRowsUpdate={(_event, onCommit) => onCommit()}
                     groupRenderer={({ row }) => <strong>{row.$title}（{countEmployees(row.$children || [])} 人）</strong>}
                     pageOtherProps={{ showSizeChanger: false, showQuickJumper: false }}
                 />
             </div>
             <Space wrap style={{ marginTop: 12 }}>
-                <Button type="primary" loading={refreshing} onClick={refresh} disabled={responseCount === 0}>刷新数据（reload）</Button>
+                <Button type="primary" loading={refreshing} onClick={refresh} disabled={groupMode !== 'none' || responseCount === 0}>刷新数据（reload）</Button>
                 <Button onClick={readData} disabled={responseCount === 0}>读取当前数据</Button>
                 <Button onClick={onReset}>重置演示</Button>
                 <Tag color="blue">服务端响应：{responseCount} 次</Tag>
@@ -176,7 +177,7 @@ function GroupEditingExample({ onReset }: { onReset: () => void }) {
                 </div>
             )}
             <p style={{ margin: '12px 0 0', color: '#666', fontSize: 12 }}>
-                演示使用固定员工编号识别数据，本地编辑尚未保存到服务端。重置演示或刷新浏览器会清除本地修改。
+                演示使用固定员工编号识别数据，本地编辑尚未保存到服务端。刷新数据或重置演示会清除本地修改。
             </p>
         </section>
     )

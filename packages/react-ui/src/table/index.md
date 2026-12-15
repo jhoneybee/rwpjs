@@ -51,7 +51,7 @@ title: Table 表格
 |onRowClick  | 表格的row的点击事件| `(rowIdx: number, row: T, column: CalculatedColumn<T>) => void;`
 |onRowsUpdate| 用户更新表格触发的事件，调用 onCommit 提交本地修改 | `(event: RowsUpdateEvent, onCommit: () => Promise<Row[]>) => void \| Promise<void \| Row[]>`
 |onColumnResize| 拖动列宽时触发，返回实际显示索引、像素宽度、当前列及全部业务列快照 | `(idx: number, width: number, column: TableColumnInfo, columns: TableColumnInfo[]) => void`
-|onChangeColumn| 列顺序、显隐或业务列宽度变化时触发 | `(columns: ColumnProps[]) => void`
+|onChangeColumn| 列顺序或显隐变化时触发 | `(columns: ColumnProps[]) => void`
 |onSelectedRowsChange| 用户改变行选择框的时候触发事件| `onSelectedRowsChange?: (selectedRows: Set<Row[keyof Row]>) => void`
 |table       | 用来获取当前的表格进行数据操作 | `TableHandle`
 |rowClass | 设置当前行的class名称 | `(row: T) => string` \| `undefined`;
@@ -70,7 +70,7 @@ title: Table 表格
 | getColumns       | 获取全部业务列的完整配置和布局信息；可选择包含系统列 | `(options?: { includeSystem?: boolean }) => TableColumnInfo[]`
 | getSelect        | 获取当前选中的数据    | `() => Set<T[keyof T]>`
 | setSelect        | 设置选中的数据        | `(selects: Set<T[keyof T]>) => void`
-| reload           | 重新装载表格，保留本地编辑字段和有效的分组展开状态 | `(param?: Object) => Promise<void>`
+| reload           | 非分组时重新加载第一页，成功后用接口数据替换当前数据 | `(param?: Object) => Promise<void>`
 | del              | 删除返回为true的数据 | `(filter: (ele: T) => boolean) => void`
 | add              | 新增表格一行数据     | `(rows: Row[], start: number) => void`
 
@@ -162,21 +162,25 @@ const layout = table.current?.getColumns({ includeSystem: true })
 | `configuredWidth` | 当前配置值，尚未手动调整的百分比宽度仍保留百分比字符串 |
 | `left` | 列在网格布局中的偏移；隐藏列为 `undefined` |
 
-`getColumns()` 默认只返回业务列，按业务配置顺序排列。数组下标不等于显示索引，请用 `name`/`key` 匹配列。`includeSystem: true` 会额外返回系统列的布局信息；它们不会被误写到业务列配置中。`onColumnResize` 的 `width` 已应用 `minWidth`/`maxWidth` 约束；业务列变宽时也会触发 `onChangeColumn`，该回调仍返回 `ColumnProps[]`。
+`getColumns()` 默认只返回业务列，按业务配置顺序排列。数组下标不等于显示索引，请用 `name`/`key` 匹配列。`includeSystem: true` 会额外返回系统列的布局信息。拖动列宽只触发 `onColumnResize`，回调中的 `width` 已应用 `minWidth`/`maxWidth` 约束。
 
 返回值是独立配置快照，修改它不会直接改变表格。百分比宽度、自适应宽度以及固定列排序使用底层网格的同一套计算规则；尺寸由网格容器的 ResizeObserver 更新。
 
 #### 编辑后刷新会丢失输入吗？
 
-刷新按钮和 `table.current.reload()` 都支持分组状态。刷新会按 `rowKey` 将本地修改的字段合并到新的 `loadData` 响应，其他字段使用服务端最新值；行编辑中的输入在普通重绘时也会保留。`getDataSource()` 可读取合并后的数据。刷新不会自动调用服务端保存接口。
+行编辑时，用 `getRowEditData()` 读取当前输入，`getDataSource()` 读取已装载的表格数据。退出行编辑会丢弃未保存的输入。需要保存时，请在退出前读取输入并调用业务保存接口。
 
-请为 `rowKey` 使用稳定、唯一的业务标识，例如 `rowKey="id"`，并保持该标识不被编辑。`$index` 和未指定 `rowKey` 时的默认行序号，只适用于刷新前后顺序不变的数据。只会对新响应中标识匹配的行合并修改，不会把已过滤或已删除的行强行加入响应。
+单元格编辑时，Enter 或 Tab 触发提交，Esc 取消。请在 `onRowsUpdate` 中调用 `await onCommit()` 把修改写入表格。单独失焦不会触发提交。未提供回调时，数据源保持原值。
 
-服务端返回与某个本地编辑字段相同的值时，该字段的本地覆盖会自动清除，后续刷新可以正常接收该字段的新值。默认单元格更新会提交到本地；自定义 `onRowsUpdate` 时，仍由业务代码在合适时机调用 `await onCommit()`，并自行完成服务端保存。
+非分组时，刷新按钮和 `table.current.reload()` 都会加载第一页。刷新或翻页成功后，表格以本次 `loadData` 返回的记录为准，包括通过 `update()` 或 `onCommit()` 修改过的字段。刷新失败时保留当前数据和行编辑草稿，`reload()` 会将错误传给调用方。
 
-双击单元格后，可以按 Enter、Tab，或让输入框失焦提交本地修改；Esc 取消当前编辑。点击其他单元格或表格刷新按钮时，会先提交当前输入，再切换单元格或刷新数据。自定义编辑器需要将收到的 `onBlur` 和 `onKeyDown` 传给实际输入控件。
+分组时可编辑已展开的明细行。行编辑可在业务保存成功后调用 `update()` 写回表格，单元格编辑通过 `onRowsUpdate` 的 `onCommit()` 写回。`update()` 回调收到当前分组视图的行，包括分组标题和已展开的明细行。分组时禁用刷新和分页，调用 `reload()` 会直接返回。
 
-分组数据使用原始数据统一写回，重新分组后保留有效的展开状态。刷新失败时会保留数据和本地修改，并结束 loading；通过 `reload()` 调用的失败会继续返回给调用方处理。
+分组时，`add()` 按新记录的分组字段归类并展开对应分组，`del()` 对已展开的明细行执行筛选。两者都写入表格的本地数据源，后续编辑或折叠再展开会保留增删结果。
+
+分组视图重建时，`onBeforeGroupData` 会处理根节点和每个已展开分组的子节点。请让筛选、排序函数能重复执行。分组编辑的 `onCommit()` 返回行保留编辑时的 `$parent`，表格不会将该分组信息写入 `getDataSource()`。行详情随所属记录移动，记录被隐藏或删除后详情关闭。
+
+刷新或翻页成功后，自定义 `formatter` 的组件内部状态会重置，避免同一位置的新记录沿用旧记录的状态。
 
 #### 如何将单击事件转换为一个双击事件？
 

@@ -90,7 +90,7 @@ export interface TableHandle extends DataGridHandle {
     update: (change: (oldData: Row) => Row) => Promise<void>
 
     /**
-     * 重新装载表格数据，按 rowKey 保留本地未保存的编辑字段
+     * 非分组时重新装载表格数据，成功后以接口返回值为准
      * @param 表格请求数据的参数
      */
     reload: (param?: Object) => Promise<void>
